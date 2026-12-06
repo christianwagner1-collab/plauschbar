@@ -1613,51 +1613,162 @@ socket.on(
 
 hangupBtn.onclick = () => {
 
-    if (window.localAudioStream) {
+    const partner =
+        currentCallUser ||
+        selectedUser;
 
-        window.localAudioStream
-            .getTracks()
-            .forEach(track => {
-
-                track.stop();
-
-            });
-
-    }
-
-    if (selectedUser) {
+    if (partner) {
 
         socket.emit(
             "hangupCall",
             {
                 from: username,
-                to: selectedUser
+                to: partner
             }
         );
 
     }
 
-    hangupBtn.style.display = "none";
+    endCallCleanup();
 
     alert(
         "📞 Gespräch beendet"
     );
 
 };
+
 /* ===========================
    WEBRTC
 =========================== */
 
 let peerConnection = null;
 
+let currentCallUser = null;
+
+let iceQueue = [];
+
 const rtcConfig = {
     iceServers: [
         {
             urls: "stun:stun.l.google.com:19302"
+        },
+        {
+            urls: "stun:stun1.l.google.com:19302"
         }
     ]
 };
 
+function getRemoteAudioElement() {
+
+    let audio =
+        document.getElementById(
+            "remoteAudio"
+        );
+
+    if (!audio) {
+
+        audio =
+            document.createElement(
+                "audio"
+            );
+
+        audio.id =
+            "remoteAudio";
+
+        audio.autoplay = true;
+
+        audio.playsInline = true;
+
+        audio.style.display =
+            "none";
+
+        document.body.appendChild(
+            audio
+        );
+
+    }
+
+    return audio;
+
+}
+
+async function flushIceQueue() {
+
+    if (!peerConnection)
+        return;
+
+    while (
+        iceQueue.length > 0
+    ) {
+
+        const candidate =
+            iceQueue.shift();
+
+        try {
+
+            await peerConnection
+                .addIceCandidate(
+                    candidate
+                );
+
+        } catch (err) {
+
+            console.error(
+                "ICE Queue Fehler:",
+                err
+            );
+
+        }
+
+    }
+
+}
+
+function endCallCleanup() {
+
+    if (
+        window.localAudioStream
+    ) {
+
+        window.localAudioStream
+            .getTracks()
+            .forEach(track =>
+                track.stop()
+            );
+
+        window.localAudioStream =
+            null;
+
+    }
+
+    if (peerConnection) {
+
+        peerConnection.close();
+
+        peerConnection = null;
+
+    }
+
+    const remoteAudio =
+        document.getElementById(
+            "remoteAudio"
+        );
+
+    if (remoteAudio) {
+
+        remoteAudio.srcObject =
+            null;
+
+    }
+
+    iceQueue = [];
+
+    currentCallUser = null;
+
+    hangupBtn.style.display =
+        "none";
+
+}
 /* ===========================
    WEBRTC OFFER
 =========================== */
@@ -1666,69 +1777,125 @@ socket.on(
     "webrtc-offer",
     async ({ from, offer }) => {
 
-        peerConnection =
-            new RTCPeerConnection(
-                rtcConfig
+        try {
+
+            currentCallUser =
+                from;
+
+            if (
+                !window.localAudioStream
+            ) {
+
+                console.warn(
+                    "Kein Mikrofon aktiv"
+                );
+
+                return;
+
+            }
+
+            if (peerConnection) {
+
+                peerConnection.close();
+
+                peerConnection = null;
+
+            }
+
+            peerConnection =
+                new RTCPeerConnection(
+                    rtcConfig
+                );
+
+            window.localAudioStream
+                .getTracks()
+                .forEach(track => {
+
+                    peerConnection.addTrack(
+                        track,
+                        window.localAudioStream
+                    );
+
+                });
+
+            peerConnection.ontrack =
+                (event) => {
+
+                    const remoteAudio =
+                        getRemoteAudioElement();
+
+                    if (
+                        event.streams &&
+                        event.streams[0]
+                    ) {
+
+                        remoteAudio.srcObject =
+                            event.streams[0];
+
+                    }
+
+                    remoteAudio.play()
+                        .catch(err => {
+
+                            console.warn(
+                                "Audio Start Fehler:",
+                                err
+                            );
+
+                        });
+
+                };
+
+            peerConnection.onicecandidate =
+                (event) => {
+
+                    if (
+                        !event.candidate
+                    ) return;
+
+                    socket.emit(
+                        "webrtc-ice-candidate",
+                        {
+                            to: from,
+                            candidate:
+                                event.candidate
+                        }
+                    );
+
+                };
+
+            await peerConnection
+                .setRemoteDescription(
+                    offer
+                );
+
+            await flushIceQueue();
+
+            const answer =
+                await peerConnection
+                    .createAnswer();
+
+            await peerConnection
+                .setLocalDescription(
+                    answer
+                );
+
+            socket.emit(
+                "webrtc-answer",
+                {
+                    to: from,
+                    answer
+                }
             );
 
-        window.localAudioStream
-            .getTracks()
-            .forEach(track => {
+        } catch (err) {
 
-                peerConnection.addTrack(
-                    track,
-                    window.localAudioStream
-                );
+            console.error(
+                "WEBRTC OFFER Fehler:",
+                err
+            );
 
-            });
-
-        peerConnection.ontrack =
-            (event) => {
-
-                const remoteAudio =
-                    new Audio();
-
-                remoteAudio.srcObject =
-                    event.streams[0];
-
-                remoteAudio.play();
-
-            };
-
-        peerConnection.onicecandidate =
-            (event) => {
-
-                if (!event.candidate) return;
-
-                socket.emit(
-                    "webrtc-ice-candidate",
-                    {
-                        to: from,
-                        candidate:
-                            event.candidate
-                    }
-                );
-
-            };
-
-        await peerConnection.setRemoteDescription(
-            offer
-        );
-
-        const answer =
-            await peerConnection.createAnswer();
-
-        await peerConnection.setLocalDescription(
-            answer
-        );
-
-        socket.emit(
-            "webrtc-answer",
-            {
-                to: from,
-                answer
-            }
-        );
+        }
 
     }
 );
@@ -1741,11 +1908,26 @@ socket.on(
     "webrtc-answer",
     async ({ answer }) => {
 
-        if (!peerConnection) return;
+        try {
 
-        await peerConnection.setRemoteDescription(
-            answer
-        );
+            if (!peerConnection)
+                return;
+
+            await peerConnection
+                .setRemoteDescription(
+                    answer
+                );
+
+            await flushIceQueue();
+
+        } catch (err) {
+
+            console.error(
+                "WEBRTC ANSWER Fehler:",
+                err
+            );
+
+        }
 
     }
 );
@@ -1758,13 +1940,27 @@ socket.on(
     "webrtc-ice-candidate",
     async ({ candidate }) => {
 
-        if (!peerConnection) return;
+        if (!candidate) return;
+
+        if (
+            !peerConnection ||
+            !peerConnection.remoteDescription
+        ) {
+
+            iceQueue.push(
+                candidate
+            );
+
+            return;
+
+        }
 
         try {
 
-            await peerConnection.addIceCandidate(
-                candidate
-            );
+            await peerConnection
+                .addIceCandidate(
+                    candidate
+                );
 
         } catch (err) {
 
@@ -1777,6 +1973,7 @@ socket.on(
 
     }
 );
+
 /* ===========================
    TYPING INDICATOR
 =========================== */
