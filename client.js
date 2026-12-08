@@ -1638,341 +1638,315 @@ hangupBtn.onclick = () => {
 };
 
 /* ===========================
-   WEBRTC
+   WEBRTC & AUDIO ANRUF (KORRIGIERT)
 =========================== */
 
 let peerConnection = null;
-
 let currentCallUser = null;
-
 let iceQueue = [];
 
 const rtcConfig = {
     iceServers: [
-        {
-            urls: "stun:stun.l.google.com:19302"
-        },
-        {
-            urls: "stun:stun1.l.google.com:19302"
-        }
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+        // Für Mobilfunk/strenge Router hier ggf. noch einen TURN-Server ergänzen
     ]
 };
 
+// Festes Audio-Element für stabilen Ton (auch auf iOS/Safari)
 function getRemoteAudioElement() {
-
-    let audio =
-        document.getElementById(
-            "remoteAudio"
-        );
-
+    let audio = document.getElementById("remoteAudio");
     if (!audio) {
-
-        audio =
-            document.createElement(
-                "audio"
-            );
-
-        audio.id =
-            "remoteAudio";
-
+        audio = document.createElement("audio");
+        audio.id = "remoteAudio";
         audio.autoplay = true;
-
         audio.playsInline = true;
+        audio.style.display = "none";
+        document.body.appendChild(audio);
+    }
+    return audio;
+}
 
-        audio.style.display =
-            "none";
-
-        document.body.appendChild(
-            audio
-        );
-
+// Gemeinsame Funktion für Anrufer UND Angerufenen (verhindert einseitigen Ton!)
+function createPeerConnection(targetUser) {
+    if (peerConnection) {
+        peerConnection.close();
+        peerConnection = null;
     }
 
-    return audio;
+    const pc = new RTCPeerConnection(rtcConfig);
 
+    // Eigenes Mikrofon hinzufügen
+    if (window.localAudioStream) {
+        window.localAudioStream.getTracks().forEach(track => {
+            pc.addTrack(track, window.localAudioStream);
+        });
+    }
+
+    // Ton der Gegenseite abspielen
+    pc.ontrack = (event) => {
+        const remoteAudio = getRemoteAudioElement();
+        if (event.streams && event.streams[0]) {
+            remoteAudio.srcObject = event.streams[0];
+        } else {
+            if (!remoteAudio.srcObject) {
+                remoteAudio.srcObject = new MediaStream();
+            }
+            remoteAudio.srcObject.addTrack(event.track);
+        }
+        remoteAudio.play().catch(err => {
+            console.warn("Audio konnte nicht automatisch gestartet werden:", err);
+        });
+    };
+
+    // ICE-Candidates senden
+    pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        socket.emit("webrtc-ice-candidate", {
+            from: username,
+            to: targetUser,
+            candidate: event.candidate
+        });
+    };
+
+    pc.onconnectionstatechange = () => {
+        console.log("WebRTC Status:", pc.connectionState);
+        if (pc.connectionState === "connected") {
+            chatSubTitle.textContent = "📞 Verbunden";
+        } else if (
+            pc.connectionState === "failed" ||
+            pc.connectionState === "disconnected"
+        ) {
+            chatSubTitle.textContent = "📞 Verbindung unterbrochen";
+        }
+    };
+
+    peerConnection = pc;
+    return pc;
 }
 
 async function flushIceQueue() {
-
-    if (!peerConnection)
-        return;
-
-    while (
-        iceQueue.length > 0
-    ) {
-
-        const candidate =
-            iceQueue.shift();
-
+    if (!peerConnection) return;
+    while (iceQueue.length > 0) {
+        const candidate = iceQueue.shift();
         try {
-
-            await peerConnection
-                .addIceCandidate(
-                    candidate
-                );
-
+            await peerConnection.addIceCandidate(candidate);
         } catch (err) {
-
-            console.error(
-                "ICE Queue Fehler:",
-                err
-            );
-
+            console.error("ICE Queue Fehler:", err);
         }
-
     }
-
 }
 
 function endCallCleanup() {
-
-    if (
-        window.localAudioStream
-    ) {
-
-        window.localAudioStream
-            .getTracks()
-            .forEach(track =>
-                track.stop()
-            );
-
-        window.localAudioStream =
-            null;
-
+    if (window.localAudioStream) {
+        window.localAudioStream.getTracks().forEach(track => track.stop());
+        window.localAudioStream = null;
     }
 
     if (peerConnection) {
-
+        peerConnection.ontrack = null;
+        peerConnection.onicecandidate = null;
         peerConnection.close();
-
         peerConnection = null;
-
     }
 
-    const remoteAudio =
-        document.getElementById(
-            "remoteAudio"
-        );
-
+    const remoteAudio = document.getElementById("remoteAudio");
     if (remoteAudio) {
-
-        remoteAudio.srcObject =
-            null;
-
+        remoteAudio.srcObject = null;
     }
 
     iceQueue = [];
-
     currentCallUser = null;
-
-    hangupBtn.style.display =
-        "none";
-
+    hangupBtn.style.display = "none";
+    chatSubTitle.textContent = "";
 }
+
 /* ===========================
-   WEBRTC OFFER
+   ANRUF STARTEN
 =========================== */
 
-socket.on(
-    "webrtc-offer",
-    async ({ from, offer }) => {
-
-        try {
-
-            currentCallUser =
-                from;
-
-            if (
-                !window.localAudioStream
-            ) {
-
-                console.warn(
-                    "Kein Mikrofon aktiv"
-                );
-
-                return;
-
-            }
-
-            if (peerConnection) {
-
-                peerConnection.close();
-
-                peerConnection = null;
-
-            }
-
-            peerConnection =
-                new RTCPeerConnection(
-                    rtcConfig
-                );
-
-            window.localAudioStream
-                .getTracks()
-                .forEach(track => {
-
-                    peerConnection.addTrack(
-                        track,
-                        window.localAudioStream
-                    );
-
-                });
-
-            peerConnection.ontrack =
-                (event) => {
-
-                    const remoteAudio =
-                        getRemoteAudioElement();
-
-                    if (
-                        event.streams &&
-                        event.streams[0]
-                    ) {
-
-                        remoteAudio.srcObject =
-                            event.streams[0];
-
-                    }
-
-                    remoteAudio.play()
-                        .catch(err => {
-
-                            console.warn(
-                                "Audio Start Fehler:",
-                                err
-                            );
-
-                        });
-
-                };
-
-            peerConnection.onicecandidate =
-                (event) => {
-
-                    if (
-                        !event.candidate
-                    ) return;
-
-                    socket.emit(
-                        "webrtc-ice-candidate",
-                        {
-                            to: from,
-                            candidate:
-                                event.candidate
-                        }
-                    );
-
-                };
-
-            await peerConnection
-                .setRemoteDescription(
-                    offer
-                );
-
-            await flushIceQueue();
-
-            const answer =
-                await peerConnection
-                    .createAnswer();
-
-            await peerConnection
-                .setLocalDescription(
-                    answer
-                );
-
-            socket.emit(
-                "webrtc-answer",
-                {
-                    to: from,
-                    answer
-                }
-            );
-
-        } catch (err) {
-
-            console.error(
-                "WEBRTC OFFER Fehler:",
-                err
-            );
-
-        }
-
+callBtn.onclick = async () => {
+    if (!selectedUser) {
+        alert("Bitte zuerst einen Kontakt auswählen.");
+        return;
     }
-);
-
-/* ===========================
-   WEBRTC ANSWER
-=========================== */
-
-socket.on(
-    "webrtc-answer",
-    async ({ answer }) => {
-
-        try {
-
-            if (!peerConnection)
-                return;
-
-            await peerConnection
-                .setRemoteDescription(
-                    answer
-                );
-
-            await flushIceQueue();
-
-        } catch (err) {
-
-            console.error(
-                "WEBRTC ANSWER Fehler:",
-                err
-            );
-
-        }
-
+    if (groups[selectedUser]) {
+        alert("Telefonie nur für Einzelchats.");
+        return;
     }
-);
+    if (currentCallUser) {
+        alert("Es läuft bereits ein Anruf.");
+        return;
+    }
+
+    // Mikrofon direkt beim Klick anfordern (wichtig für iOS/Safari!)
+    try {
+        window.localAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+        alert("❌ Mikrofon nicht erlaubt");
+        return;
+    }
+
+    currentCallUser = selectedUser;
+    hangupBtn.style.display = "inline-block";
+    chatSubTitle.textContent = `📞 Rufe ${selectedUser} an...`;
+
+    socket.emit("callUser", {
+        from: username,
+        to: selectedUser
+    });
+};
 
 /* ===========================
-   WEBRTC ICE
+   EINGEHENDER ANRUF
 =========================== */
 
-socket.on(
-    "webrtc-ice-candidate",
-    async ({ candidate }) => {
+socket.on("incomingCall", async ({ from }) => {
+    const ringtone = new Audio("/ringtone.mp3");
+    ringtone.loop = true;
+    ringtone.volume = 1.0;
 
-        if (!candidate) return;
+    try {
+        await ringtone.play();
+    } catch (err) {
+        console.log("Klingelton konnte nicht gestartet werden");
+    }
 
-        if (
-            !peerConnection ||
-            !peerConnection.remoteDescription
-        ) {
+    const answer = confirm(`📞 ${from} ruft an.\n\nAnnehmen?`);
 
-            iceQueue.push(
-                candidate
-            );
+    ringtone.pause();
+    ringtone.currentTime = 0;
 
+    if (answer) {
+        try {
+            window.localAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            currentCallUser = from;
+            hangupBtn.style.display = "inline-block";
+            chatSubTitle.textContent = `📞 Verbinde mit ${from}...`;
+        } catch (err) {
+            alert("❌ Mikrofon nicht erlaubt");
+            socket.emit("rejectCall", { from: username, to: from });
             return;
-
         }
 
-        try {
-
-            await peerConnection
-                .addIceCandidate(
-                    candidate
-                );
-
-        } catch (err) {
-
-            console.error(
-                "ICE Fehler:",
-                err
-            );
-
-        }
-
+        socket.emit("acceptCall", {
+            from: username,
+            to: from
+        });
+    } else {
+        socket.emit("rejectCall", {
+            from: username,
+            to: from
+        });
     }
-);
+});
+
+/* ===========================
+   ANRUF ANGENOMMEN / ABGELEHNT
+=========================== */
+
+socket.on("callAccepted", async ({ from }) => {
+    try {
+        currentCallUser = from;
+        chatSubTitle.textContent = `📞 ${from} hat angenommen – verbinde...`;
+
+        if (!window.localAudioStream) {
+            window.localAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+
+        const pc = createPeerConnection(from);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        socket.emit("webrtc-offer", {
+            from: username,
+            to: from,
+            offer
+        });
+    } catch (err) {
+        console.error("Fehler bei callAccepted:", err);
+        endCallCleanup();
+        alert("❌ Verbindung konnte nicht gestartet werden");
+    }
+});
+
+socket.on("callRejected", ({ from }) => {
+    endCallCleanup();
+    alert(`📞 ${from} hat den Anruf abgelehnt.`);
+});
+
+/* ===========================
+   AUFLEGEN
+=========================== */
+
+socket.on("callEnded", ({ from }) => {
+    endCallCleanup();
+    alert(`📞 ${from} hat aufgelegt`);
+});
+
+hangupBtn.onclick = () => {
+    const partner = currentCallUser || selectedUser;
+
+    if (partner) {
+        socket.emit("hangupCall", {
+            from: username,
+            to: partner
+        });
+    }
+
+    endCallCleanup();
+};
+
+/* ===========================
+   WEBRTC SIGNALING
+=========================== */
+
+socket.on("webrtc-offer", async ({ from, offer }) => {
+    try {
+        const partner = from || currentCallUser;
+        if (!partner) return;
+
+        const pc = createPeerConnection(partner);
+        await pc.setRemoteDescription(offer);
+        await flushIceQueue();
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        socket.emit("webrtc-answer", {
+            from: username,
+            to: partner,
+            answer
+        });
+    } catch (err) {
+        console.error("Fehler bei webrtc-offer:", err);
+    }
+});
+
+socket.on("webrtc-answer", async ({ answer }) => {
+    if (!peerConnection) return;
+    try {
+        await peerConnection.setRemoteDescription(answer);
+        await flushIceQueue();
+    } catch (err) {
+        console.error("Fehler bei webrtc-answer:", err);
+    }
+});
+
+socket.on("webrtc-ice-candidate", async ({ candidate }) => {
+    if (!candidate) return;
+
+    if (!peerConnection || !peerConnection.remoteDescription) {
+        iceQueue.push(candidate);
+        return;
+    }
+
+    try {
+        await peerConnection.addIceCandidate(candidate);
+    } catch (err) {
+        console.error("ICE Fehler:", err);
+    }
+});
 
 /* ===========================
    TYPING INDICATOR
