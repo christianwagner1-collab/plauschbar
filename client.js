@@ -1428,181 +1428,124 @@ callBtn.onclick = () => {
 
 };
 
-socket.on("incomingCall", async ({ from }) => {
+socket.on(
+    "incomingCall",
+    async ({ from }) => {
 
-    const ringtone = new Audio("/ringtone.mp3");
+        if (
+            currentCallUser ||
+            peerConnection
+        ) {
 
-    ringtone.loop = true;
-    ringtone.volume = 1.0;
-
-    try {
-
-        await ringtone.play();
-
-    } catch (err) {
-
-        console.log(
-            "Klingelton konnte nicht gestartet werden"
-        );
-
-    }
-
-    const answer = confirm(
-        `📞 ${from} ruft an.\n\nAnnehmen?`
-    );
-
-    ringtone.pause();
-    ringtone.currentTime = 0;
-
-    if (answer) {
-
-        try {
-
-            const stream =
-                await navigator.mediaDevices.getUserMedia({
-                    audio: true
-                });
-
-            window.localAudioStream =
-                stream;
-
-            hangupBtn.style.display =
-                "inline-block";
-
-        } catch (err) {
-
-            alert(
-                "❌ Mikrofon nicht erlaubt"
+            socket.emit(
+                "rejectCall",
+                {
+                    from: username,
+                    to: from
+                }
             );
 
             return;
 
         }
 
-        socket.emit(
-            "acceptCall",
-            {
-                from: username,
-                to: from
-            }
-        );
-
-    } else {
-
-        socket.emit(
-            "rejectCall",
-            {
-                from: username,
-                to: from
-            }
-        );
-
-    }
-
-});socket.on("callAccepted", async ({ from }) => {
-
-    alert(
-        `✅ ${from} hat angenommen`
-    );
-
-    hangupBtn.style.display = "inline-block";
-
-    try {
-
-        const stream =
-            await navigator.mediaDevices.getUserMedia({
-                audio: true
-            });
-
-        window.localAudioStream =
-            stream;
-
-        peerConnection =
-            new RTCPeerConnection(
-                rtcConfig
+        const ringtone =
+            new Audio(
+                "/ringtone.mp3"
             );
 
-        stream.getTracks().forEach(track => {
+        ringtone.loop = true;
+        ringtone.volume = 1.0;
 
-            peerConnection.addTrack(
-                track,
-                stream
+        try {
+
+            await ringtone.play();
+
+        } catch (err) {
+
+            console.log(
+                "Klingelton konnte nicht gestartet werden"
             );
-
-        });
-
-        peerConnection.onicecandidate =
-        (event) => {
-
-            if (!event.candidate) return;
-
-            socket.emit(
-                "webrtc-ice-candidate",
-                {
-                    to: from,
-                    candidate:
-                        event.candidate
-                }
-            );
-
-        };
-
-        const offer =
-            await peerConnection.createOffer();
-
-        await peerConnection.setLocalDescription(
-            offer
-        );
-
-        socket.emit(
-            "webrtc-offer",
-            {
-                to: from,
-                offer
-            }
-        );
-
-        console.log(
-            "✅ Mikrofon aktiv"
-        );
-
-        alert(
-            "🎤 Mikrofon erfolgreich aktiviert"
-        );
-
-    } catch (err) {
-
-        console.error(err);
-
-        alert(
-            "❌ Mikrofon wurde nicht freigegeben"
-        );
-
-    }
-
-});
-socket.on(
-    "callEnded",
-    ({ from }) => {
-
-        if (window.localAudioStream) {
-
-            window.localAudioStream
-                .getTracks()
-                .forEach(track => {
-
-                    track.stop();
-
-                });
 
         }
 
-        hangupBtn.style.display =
-            "none";
+        const answer =
+            confirm(
+                `📞 ${from} ruft an.\n\nAnnehmen?`
+            );
 
-        alert(
-            `📞 ${from} hat aufgelegt`
-        );
+        ringtone.pause();
+        ringtone.currentTime = 0;
+
+        if (answer) {
+
+            try {
+
+                getRemoteAudioElement();
+
+                const stream =
+                    await navigator.mediaDevices
+                        .getUserMedia({
+                            audio: {
+                                echoCancellation: true,
+                                noiseSuppression: true,
+                                autoGainControl: true
+                            }
+                        });
+
+                window.localAudioStream =
+                    stream;
+
+                currentCallUser =
+                    from;
+
+                hangupBtn.style.display =
+                    "inline-block";
+
+                chatSubTitle.textContent =
+                    `📞 Verbinde mit ${from}...`;
+
+                socket.emit(
+                    "acceptCall",
+                    {
+                        from: username,
+                        to: from
+                    }
+                );
+
+            } catch (err) {
+
+                console.error(
+                    err
+                );
+
+                alert(
+                    "❌ Mikrofon nicht erlaubt"
+                );
+
+                socket.emit(
+                    "rejectCall",
+                    {
+                        from: username,
+                        to: from
+                    }
+                );
+
+                endCallCleanup();
+
+            }
+
+        } else {
+
+            socket.emit(
+                "rejectCall",
+                {
+                    from: username,
+                    to: from
+                }
+            );
+
+        }
 
     }
 );
