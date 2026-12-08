@@ -1667,6 +1667,135 @@ async function flushIceQueue() {
 
 }
 
+function createPeerConnection(
+    partner
+) {
+
+    if (peerConnection) {
+
+        peerConnection.close();
+
+        peerConnection = null;
+
+    }
+
+    const pc =
+        new RTCPeerConnection(
+            rtcConfig
+        );
+
+    if (
+        window.localAudioStream
+    ) {
+
+        window.localAudioStream
+            .getTracks()
+            .forEach(track => {
+
+                pc.addTrack(
+                    track,
+                    window.localAudioStream
+                );
+
+            });
+
+    }
+
+    pc.ontrack =
+        (event) => {
+
+            const remoteAudio =
+                getRemoteAudioElement();
+
+            if (
+                event.streams &&
+                event.streams[0]
+            ) {
+
+                remoteAudio.srcObject =
+                    event.streams[0];
+
+            } else {
+
+                const stream =
+                    new MediaStream([
+                        event.track
+                    ]);
+
+                remoteAudio.srcObject =
+                    stream;
+
+            }
+
+            remoteAudio.play()
+                .catch(err => {
+
+                    console.warn(
+                        "Audio Autoplay blockiert:",
+                        err
+                    );
+
+                });
+
+        };
+
+    pc.onicecandidate =
+        (event) => {
+
+            if (
+                !event.candidate
+            ) return;
+
+            socket.emit(
+                "webrtc-ice-candidate",
+                {
+                    to: partner,
+                    candidate:
+                        event.candidate
+                }
+            );
+
+        };
+
+    pc.onconnectionstatechange =
+        () => {
+
+            console.log(
+                "WebRTC Status:",
+                pc.connectionState
+            );
+
+            if (
+                pc.connectionState ===
+                "connected"
+            ) {
+
+                chatSubTitle.textContent =
+                    `🔊 Verbunden mit ${partner}`;
+
+            } else if (
+
+                pc.connectionState ===
+                "failed" ||
+
+                pc.connectionState ===
+                "disconnected"
+
+            ) {
+
+                chatSubTitle.textContent =
+                    "⚠️ Audioverbindung unterbrochen";
+
+            }
+
+        };
+
+    peerConnection = pc;
+
+    return pc;
+
+}
+
 function endCallCleanup() {
 
     if (
