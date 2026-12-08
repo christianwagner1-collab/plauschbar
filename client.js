@@ -1428,124 +1428,181 @@ callBtn.onclick = () => {
 
 };
 
-socket.on(
-    "incomingCall",
-    async ({ from }) => {
+socket.on("incomingCall", async ({ from }) => {
 
-        if (
-            currentCallUser ||
-            peerConnection
-        ) {
+    const ringtone = new Audio("/ringtone.mp3");
 
-            socket.emit(
-                "rejectCall",
-                {
-                    from: username,
-                    to: from
-                }
+    ringtone.loop = true;
+    ringtone.volume = 1.0;
+
+    try {
+
+        await ringtone.play();
+
+    } catch (err) {
+
+        console.log(
+            "Klingelton konnte nicht gestartet werden"
+        );
+
+    }
+
+    const answer = confirm(
+        `📞 ${from} ruft an.\n\nAnnehmen?`
+    );
+
+    ringtone.pause();
+    ringtone.currentTime = 0;
+
+    if (answer) {
+
+        try {
+
+            const stream =
+                await navigator.mediaDevices.getUserMedia({
+                    audio: true
+                });
+
+            window.localAudioStream =
+                stream;
+
+            hangupBtn.style.display =
+                "inline-block";
+
+        } catch (err) {
+
+            alert(
+                "❌ Mikrofon nicht erlaubt"
             );
 
             return;
 
         }
 
-        const ringtone =
-            new Audio(
-                "/ringtone.mp3"
-            );
-
-        ringtone.loop = true;
-        ringtone.volume = 1.0;
-
-        try {
-
-            await ringtone.play();
-
-        } catch (err) {
-
-            console.log(
-                "Klingelton konnte nicht gestartet werden"
-            );
-
-        }
-
-        const answer =
-            confirm(
-                `📞 ${from} ruft an.\n\nAnnehmen?`
-            );
-
-        ringtone.pause();
-        ringtone.currentTime = 0;
-
-        if (answer) {
-
-            try {
-
-                getRemoteAudioElement();
-
-                const stream =
-                    await navigator.mediaDevices
-                        .getUserMedia({
-                            audio: {
-                                echoCancellation: true,
-                                noiseSuppression: true,
-                                autoGainControl: true
-                            }
-                        });
-
-                window.localAudioStream =
-                    stream;
-
-                currentCallUser =
-                    from;
-
-                hangupBtn.style.display =
-                    "inline-block";
-
-                chatSubTitle.textContent =
-                    `📞 Verbinde mit ${from}...`;
-
-                socket.emit(
-                    "acceptCall",
-                    {
-                        from: username,
-                        to: from
-                    }
-                );
-
-            } catch (err) {
-
-                console.error(
-                    err
-                );
-
-                alert(
-                    "❌ Mikrofon nicht erlaubt"
-                );
-
-                socket.emit(
-                    "rejectCall",
-                    {
-                        from: username,
-                        to: from
-                    }
-                );
-
-                endCallCleanup();
-
+        socket.emit(
+            "acceptCall",
+            {
+                from: username,
+                to: from
             }
+        );
 
-        } else {
+    } else {
+
+        socket.emit(
+            "rejectCall",
+            {
+                from: username,
+                to: from
+            }
+        );
+
+    }
+
+});socket.on("callAccepted", async ({ from }) => {
+
+    alert(
+        `✅ ${from} hat angenommen`
+    );
+
+    hangupBtn.style.display = "inline-block";
+
+    try {
+
+        const stream =
+            await navigator.mediaDevices.getUserMedia({
+                audio: true
+            });
+
+        window.localAudioStream =
+            stream;
+
+        peerConnection =
+            new RTCPeerConnection(
+                rtcConfig
+            );
+
+        stream.getTracks().forEach(track => {
+
+            peerConnection.addTrack(
+                track,
+                stream
+            );
+
+        });
+
+        peerConnection.onicecandidate =
+        (event) => {
+
+            if (!event.candidate) return;
 
             socket.emit(
-                "rejectCall",
+                "webrtc-ice-candidate",
                 {
-                    from: username,
-                    to: from
+                    to: from,
+                    candidate:
+                        event.candidate
                 }
             );
 
+        };
+
+        const offer =
+            await peerConnection.createOffer();
+
+        await peerConnection.setLocalDescription(
+            offer
+        );
+
+        socket.emit(
+            "webrtc-offer",
+            {
+                to: from,
+                offer
+            }
+        );
+
+        console.log(
+            "✅ Mikrofon aktiv"
+        );
+
+        alert(
+            "🎤 Mikrofon erfolgreich aktiviert"
+        );
+
+    } catch (err) {
+
+        console.error(err);
+
+        alert(
+            "❌ Mikrofon wurde nicht freigegeben"
+        );
+
+    }
+
+});
+socket.on(
+    "callEnded",
+    ({ from }) => {
+
+        if (window.localAudioStream) {
+
+            window.localAudioStream
+                .getTracks()
+                .forEach(track => {
+
+                    track.stop();
+
+                });
+
         }
+
+        hangupBtn.style.display =
+            "none";
+
+        alert(
+            `📞 ${from} hat aufgelegt`
+        );
 
     }
 );
@@ -1664,135 +1721,6 @@ async function flushIceQueue() {
         }
 
     }
-
-}
-
-function createPeerConnection(
-    partner
-) {
-
-    if (peerConnection) {
-
-        peerConnection.close();
-
-        peerConnection = null;
-
-    }
-
-    const pc =
-        new RTCPeerConnection(
-            rtcConfig
-        );
-
-    if (
-        window.localAudioStream
-    ) {
-
-        window.localAudioStream
-            .getTracks()
-            .forEach(track => {
-
-                pc.addTrack(
-                    track,
-                    window.localAudioStream
-                );
-
-            });
-
-    }
-
-    pc.ontrack =
-        (event) => {
-
-            const remoteAudio =
-                getRemoteAudioElement();
-
-            if (
-                event.streams &&
-                event.streams[0]
-            ) {
-
-                remoteAudio.srcObject =
-                    event.streams[0];
-
-            } else {
-
-                const stream =
-                    new MediaStream([
-                        event.track
-                    ]);
-
-                remoteAudio.srcObject =
-                    stream;
-
-            }
-
-            remoteAudio.play()
-                .catch(err => {
-
-                    console.warn(
-                        "Audio Autoplay blockiert:",
-                        err
-                    );
-
-                });
-
-        };
-
-    pc.onicecandidate =
-        (event) => {
-
-            if (
-                !event.candidate
-            ) return;
-
-            socket.emit(
-                "webrtc-ice-candidate",
-                {
-                    to: partner,
-                    candidate:
-                        event.candidate
-                }
-            );
-
-        };
-
-    pc.onconnectionstatechange =
-        () => {
-
-            console.log(
-                "WebRTC Status:",
-                pc.connectionState
-            );
-
-            if (
-                pc.connectionState ===
-                "connected"
-            ) {
-
-                chatSubTitle.textContent =
-                    `🔊 Verbunden mit ${partner}`;
-
-            } else if (
-
-                pc.connectionState ===
-                "failed" ||
-
-                pc.connectionState ===
-                "disconnected"
-
-            ) {
-
-                chatSubTitle.textContent =
-                    "⚠️ Audioverbindung unterbrochen";
-
-            }
-
-        };
-
-    peerConnection = pc;
-
-    return pc;
 
 }
 
