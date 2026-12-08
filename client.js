@@ -1,152 +1,43 @@
 /* ===========================
-   PUSH SERVICE WORKER
+   ELEMENTE & BASIS-ZUSTAND
 =========================== */
 
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/service-worker.js")
-    .then(() => console.log("Service Worker registriert"))
-    .catch(err => console.error("SW Fehler:", err));
-}
+const loginScreen = document.getElementById("loginScreen");
+const usernameInput = document.getElementById("usernameInput");
+const loginBtn = document.getElementById("loginBtn");
+const pinInput = document.getElementById("pinInput");
 
-/* ===========================
-   PUSH KLICK → CHAT ÖFFNEN
-=========================== */
+const chatScreen = document.getElementById("chatScreen");
+const messages = document.getElementById("messages");
+const messageInput = document.getElementById("messageInput");
+const sendBtn = document.getElementById("sendBtn");
 
-navigator.serviceWorker.addEventListener("message", (event) => {
+const fileBtn = document.getElementById("fileBtn");
+const fileInput = document.getElementById("fileInput");
 
-    if (!event.data?.openChat) return;
+const sidebarOverlay = document.getElementById("sidebarOverlay");
+const openSidebarBtn = document.getElementById("openSidebarBtn");
+const closeSidebarBtn = document.getElementById("closeSidebarBtn");
+const sidebar = document.getElementById("sidebar");
 
-    const chatName = event.data.openChat;
+const userListMobile = document.getElementById("userList");
+const userListDesktop = document.getElementById("userListDesktop");
 
-    console.log("Push geöffnet für:", chatName);
+const chatTitle = document.getElementById("chatTitle");
+const chatAvatar = document.getElementById("chatAvatar");
+const chatSubTitle = document.getElementById("chatSubTitle");
+const groupMembersBox = document.getElementById("groupMembers");
 
-    // Falls Auto-Login erforderlich
-    if (!username && localStorage.username) {
+const emojiSelect = document.getElementById("emojiSelect");
+const deleteChatBtn = document.getElementById("deleteChatBtn");
+const recordBtn = document.getElementById("recordBtnHeader");
+const addToGroupBtn = document.getElementById("addToGroupBtn");
+const removeFromGroupBtn = document.getElementById("removeFromGroupBtn");
 
-        username = localStorage.username;
+const callBtn = document.getElementById("callBtn");
+const hangupBtn = document.getElementById("hangupBtn");
 
-        loginScreen.style.display = "none";
-        chatScreen.style.display = "flex";
-
-        socket.emit("login", {
-            username
-        });
-    }
-
-    setTimeout(() => {
-
-        if (friends.includes(chatName)) {
-            selectUser(chatName);
-        }
-
-        if (groups[chatName]) {
-            selectGroup(chatName);
-        }
-
-    }, 500);
-
-});
-/* ===========================
-   TEIL 1 — BASIS & LOGIN
-=========================== */
-
-// ============================
-// SOCKET VERBINDUNG MIT AUTO-RECONNECT
-// ============================
-const socket = io({
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 500
-});
-
-
-// --- AUTOMATISCH WIEDER EINLOGGEN ---
-socket.on("connect", () => {
-
-    console.log("Verbunden!");
-
-    if (localStorage.username) {
-
-        username = localStorage.username;
-
-        loginScreen.style.display = "none";
-        chatScreen.style.display = "flex";
-
-        socket.emit("login", { username });
-
-        if (
-            "serviceWorker" in navigator &&
-            "PushManager" in window
-        ) {
-
-            subscribeUserToPush();
-
-        }
-
-    }
-
-});
-// ============================
-// WAKE-SYNC: Neue Nachrichten abrufen,
-// sobald die App wieder sichtbar wird
-// ============================
-document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-        console.log("🔄 Wake-Sync: App wieder sichtbar");
-
-        // Verbindung sicherstellen
-        if (socket.disconnected && !socket.connecting) {
-            socket.connect();
-        }
-
-        // Automatisch einloggen
-        if (localStorage.username) {
-            username = localStorage.username;
-            socket.emit("login", { username });
-        }
-
-        // Ungelesene Nachrichten abrufen
-        socket.emit("requestUnread");
-    }
-});
-
-
-// --- AUTOMATISCHES WIEDERVERBINDEN ---
-socket.on("disconnect", () => {
-    console.log("Verbindung verloren – versuche erneut zu verbinden…");
-});
-
-socket.on("reconnect", () => {
-    console.log("Wieder verbunden!");
-
-    if (localStorage.username) {
-        username = localStorage.username;
-        socket.emit("login", { username });
-    }
-});
-
-// --- LOGIN-FUNKTION ---
-function doLogin(username) {
-    localStorage.username = username;
-
-    socket.emit("login", { username });
-    socket.emit("requestUnread");
-
-    document.getElementById("loginScreen").style.display = "none";
-    document.getElementById("chatScreen").style.display = "block";
-}
-
-// --- PING CHECK ---
-let unread = {};
-setInterval(() => {
-    socket.emit("pingCheck");
-}, 20000);
-
-// --- SOUND ---
-const messageSound = new Audio("dein-sound.mp3");
-messageSound.volume = 0.6;
-
-/* AVATARS */
+/* AVATARS & KONTAKTE */
 const avatars = {
   "Chris": "😎",
   "Täubchen": "❤️",
@@ -161,204 +52,13 @@ const avatars = {
   "Eva": "🤩",
   "Oliver": "😊",
   "Manfred": "🤖",
-  "Alexander": "🤓",
-  
+  "Alexander": "🤓"
 };
 
 const friends = [
-  "Täubchen","Chris","Stefan","Michael","Andreas","Papa","Mama",
-  "Julia","Jessica","Alexander","Eva","Oliver","Manfred","Dominic"
+  "Täubchen", "Chris", "Stefan", "Michael", "Andreas", "Papa", "Mama",
+  "Julia", "Jessica", "Alexander", "Eva", "Oliver", "Manfred", "Dominic"
 ];
-
-let groups = {};
-let username = null;
-let selectedUser = null;
-let onlineUsers = [];
-
-/* ===========================
-   PUSH SUBSCRIPTION FUNKTION
-=========================== */
-
-async function subscribeUserToPush() {
-  try {
-
-    const registration =
-      await navigator.serviceWorker.ready;
-
-    let subscription =
-      await registration.pushManager.getSubscription();
-
-    if (!subscription) {
-
-      subscription =
-        await registration.pushManager.subscribe({
-
-          userVisibleOnly: true,
-
-          applicationServerKey:
-          "BHpAxlR1IOB5-l9qaZG0ZUcmMzpU1jM3THblOGZfTRmBVvIM61LIaIWbQ-GElC9cySX8wIdesXZ2-REw-RBmxx0"
-
-        });
-
-    }
-
-    socket.emit("saveSubscription", {
-      username: username,
-      subscription: subscription
-    });
-
-    console.log("Push Subscription gespeichert");
-
-  } catch (err) {
-
-    console.error(
-      "Push Subscription Fehler:",
-      err
-    );
-
-  }
-}
-let mediaRecorder = null;
-let audioChunks = [];
-let isRecording = false;
-let typingTimeout = null;
-
-/* ENCRYPTION */
-const SECRET_KEY = "ChristianChatKey2025";
-function encrypt(text) {
-  return CryptoJS.AES.encrypt(text, SECRET_KEY).toString();
-}
-function decrypt(cipher) {
-  try {
-    const bytes = CryptoJS.AES.decrypt(cipher, SECRET_KEY);
-    return bytes.toString(CryptoJS.enc.Utf8);
-  } catch {
-    return "";
-  }
-}
-
-/* DOWNLOAD */
-async function downloadBase64(
-    filename,
-    base64
-) {
-
-    try {
-
-        const response =
-            await fetch(base64);
-
-        const blob =
-            await response.blob();
-
-        const file =
-            new File(
-                [blob],
-                filename,
-                {
-                    type:
-                        blob.type ||
-                        "application/octet-stream"
-                }
-            );
-
-        if (
-            navigator.canShare &&
-            navigator.canShare({
-                files: [file]
-            })
-        ) {
-
-            await navigator.share({
-                files: [file],
-                title: filename
-            });
-
-            return;
-
-        }
-
-        const blobUrl =
-            URL.createObjectURL(
-                blob
-            );
-
-        const a =
-            document.createElement(
-                "a"
-            );
-
-        a.href = blobUrl;
-        a.download = filename;
-
-        document.body.appendChild(
-            a
-        );
-
-        a.click();
-
-        document.body.removeChild(
-            a
-        );
-
-        setTimeout(() => {
-
-            URL.revokeObjectURL(
-                blobUrl
-            );
-
-        }, 1000);
-
-    } catch (err) {
-
-        console.error(
-            "Download Fehler:",
-            err
-        );
-
-    }
-
-}
-/* ELEMENTS */
-const loginScreen = document.getElementById("loginScreen");
-const usernameInput = document.getElementById("usernameInput");
-const loginBtn = document.getElementById("loginBtn");
-const pinInput = document.getElementById("pinInput");
-
-const chatScreen = document.getElementById("chatScreen");
-const messages = document.getElementById("messages");
-const messageInput = document.getElementById("messageInput");
-const sendBtn = document.getElementById("sendBtn");
-
-const fileBtn = document.getElementById("fileBtn");
-const fileInput = document.getElementById("fileInput");
-
-fileBtn.onclick = () => {
-  fileInput.click();
-};
-
-const sidebarOverlay = document.getElementById("sidebarOverlay");
-const openSidebarBtn = document.getElementById("openSidebarBtn");
-const closeSidebarBtn = document.getElementById("closeSidebarBtn");
-
-const userListMobile = document.getElementById("userList");
-const userListDesktop = document.getElementById("userListDesktop");
-
-const chatTitle = document.getElementById("chatTitle");
-const chatAvatar = document.getElementById("chatAvatar");
-const chatSubTitle = document.getElementById("chatSubTitle");
-const groupMembersBox = document.getElementById("groupMembers");
-
-
-const emojiSelect = document.getElementById("emojiSelect");
-const deleteChatBtn = document.getElementById("deleteChatBtn");
-const recordBtn = document.getElementById("recordBtnHeader");
-const addToGroupBtn = document.getElementById("addToGroupBtn");
-const removeFromGroupBtn = document.getElementById("removeFromGroupBtn");
-
-const callBtn = document.getElementById("callBtn");
-const hangupBtn =
-    document.getElementById("hangupBtn");
 
 /* PIN-LISTE */
 const pins = {
@@ -378,15 +78,216 @@ const pins = {
   "Alexander": "1995"
 };
 
-/* LOGIN */
-loginBtn.onclick = () => {
-  const name = usernameInput.value.trim();
-  const pin = pinInput.value.trim();
+let groups = {};
+let username = null;
+let selectedUser = null;
+let onlineUsers = [];
+const unreadChats = new Set();
 
-  if (!name) return alert("Bitte Namen eingeben.");
-  if (!pins[name]) return alert("Diesen Benutzer gibt es nicht.");
-  if (pin !== pins[name]) return alert("Falsche PIN!");
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecording = false;
+let typingTimeout = null;
 
+/* WEBRTC ZUSTAND */
+let peerConnection = null;
+let currentCallUser = null;
+let incomingCallFrom = null;
+let currentRingtone = null;
+let iceQueue = [];
+
+const rtcConfig = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" }
+  ],
+  iceCandidatePoolSize: 10
+};
+
+/* SOUND */
+const messageSound = new Audio("dein-sound.mp3");
+messageSound.volume = 0.6;
+
+/* ===========================
+   PUSH SERVICE WORKER
+=========================== */
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js")
+    .then(() => console.log("Service Worker registriert"))
+    .catch(err => console.error("SW Fehler:", err));
+
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (!event.data?.openChat) return;
+
+    const chatName = event.data.openChat;
+    console.log("Push geöffnet für:", chatName);
+
+    if (!username && localStorage.username) {
+      username = localStorage.username;
+      loginScreen.style.display = "none";
+      chatScreen.style.display = "flex";
+      socket.emit("login", { username });
+      socket.emit("requestUnread");
+    }
+
+    setTimeout(() => {
+      if (friends.includes(chatName)) {
+        selectUser(chatName);
+      } else if (groups[chatName]) {
+        selectGroup(chatName);
+      }
+    }, 500);
+  });
+}
+
+async function subscribeUserToPush() {
+  try {
+    if (!username) return;
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey:
+          "BHpAxlR1IOB5-l9qaZG0ZUcmMzpU1jM3THblOGZfTRmBVvIM61LIaIWbQ-GElC9cySX8wIdesXZ2-REw-RBmxx0"
+      });
+    }
+
+    socket.emit("saveSubscription", {
+      username,
+      subscription
+    });
+
+    console.log("Push Subscription gespeichert");
+  } catch (err) {
+    console.error("Push Subscription Fehler:", err);
+  }
+}
+
+/* ===========================
+   SOCKET VERBINDUNG & SYNC
+=========================== */
+
+const socket = io({
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 500
+});
+
+socket.on("connect", () => {
+  console.log("Verbunden!");
+
+  if (localStorage.username) {
+    username = localStorage.username;
+    loginScreen.style.display = "none";
+    chatScreen.style.display = "flex";
+
+    socket.emit("login", { username });
+    socket.emit("requestUnread");
+
+    if ("serviceWorker" in navigator && "PushManager" in window) {
+      subscribeUserToPush();
+    }
+  }
+});
+
+socket.on("disconnect", () => {
+  console.log("Verbindung verloren – versuche erneut zu verbinden…");
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    console.log("🔄 Wake-Sync: App wieder sichtbar");
+
+    if (socket.disconnected && !socket.connecting) {
+      socket.connect();
+    }
+
+    if (localStorage.username) {
+      username = localStorage.username;
+      socket.emit("login", { username });
+      socket.emit("requestUnread");
+    }
+  }
+});
+
+setInterval(() => {
+  if (socket.connected) {
+    socket.emit("pingCheck");
+  }
+}, 20000);
+
+/* ===========================
+   ENCRYPTION & DOWNLOAD
+=========================== */
+
+const SECRET_KEY = "ChristianChatKey2025";
+
+function encrypt(text) {
+  return CryptoJS.AES.encrypt(text, SECRET_KEY).toString();
+}
+
+function decrypt(cipher) {
+  if (!cipher) return "";
+  try {
+    const bytes = CryptoJS.AES.decrypt(cipher, SECRET_KEY);
+    return bytes.toString(CryptoJS.enc.Utf8);
+  } catch {
+    return "";
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;")
+    .replace(/\n/g, "<br>");
+}
+
+async function downloadBase64(filename, base64) {
+  try {
+    const response = await fetch(base64);
+    const blob = await response.blob();
+    const file = new File([blob], filename, {
+      type: blob.type || "application/octet-stream"
+    });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: filename
+      });
+      return;
+    }
+
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    setTimeout(() => {
+      URL.revokeObjectURL(blobUrl);
+    }, 1000);
+  } catch (err) {
+    console.error("Download Fehler:", err);
+  }
+}
+
+/* ===========================
+   LOGIN
+=========================== */
+
+function doLogin(name) {
   username = name;
   localStorage.username = name;
 
@@ -396,53 +297,36 @@ loginBtn.onclick = () => {
   loginScreen.style.display = "none";
   chatScreen.style.display = "flex";
 
-  // ⭐ Push aktivieren
   if ("serviceWorker" in navigator && "PushManager" in window) {
     subscribeUserToPush();
   }
+}
+
+loginBtn.onclick = () => {
+  const name = usernameInput.value.trim();
+  const pin = pinInput.value.trim();
+
+  if (!name) return alert("Bitte Namen eingeben.");
+  if (!pins[name]) return alert("Diesen Benutzer gibt es nicht.");
+  if (pin !== pins[name]) return alert("Falsche PIN!");
+
+  doLogin(name);
 };
 
-/* ONLINE USERS */
 /* ===========================
-   AUTO LOGIN BEIM APP START
+   FREUNDE & GRUPPEN RENDERN
 =========================== */
 
-/*
-window.addEventListener("load", () => {
-
-    if (!localStorage.username) return;
-
-    username = localStorage.username;
-
-    loginScreen.style.display = "none";
-    chatScreen.style.display = "flex";
-
-    socket.emit("login", {
-        username
-    });
-
-    socket.emit("requestUnread");
-
-    if (
-        "serviceWorker" in navigator &&
-        "PushManager" in window
-    ) {
-        subscribeUserToPush();
-    }
-
-});
-*/socket.on("onlineUsers", (users) => {
+socket.on("onlineUsers", (users) => {
   onlineUsers = users;
   renderFriends();
 });
 
-/* GROUPS UPDATED */
 socket.on("groupsUpdated", (g) => {
-  groups = g;
+  groups = g || {};
   renderFriends();
 });
 
-/* FREUNDE RENDERN */
 function renderFriends() {
   userListMobile.innerHTML = "";
   userListDesktop.innerHTML = "";
@@ -450,37 +334,37 @@ function renderFriends() {
   friends.forEach((name) => {
     const emoji = avatars[name] || "👤";
     const isOnline = onlineUsers.includes(name);
+    const hasUnread = unreadChats.has(name);
 
     const li = document.createElement("li");
     li.className = "user-item";
     li.dataset.name = name;
-
     li.innerHTML = `
       <div class="status-dot ${isOnline ? "online" : ""}"></div>
       <span class="friendName">${emoji} ${name}</span>
-      <span class="redDot" style="display:none;">●</span>
+      <span class="redDot" style="display:${hasUnread ? "inline" : "none"};">●</span>
     `;
-
-    li.querySelector(".friendName").onclick = () => selectUser(name);
+    li.onclick = () => selectUser(name);
 
     const li2 = li.cloneNode(true);
-    li2.querySelector(".friendName").onclick = () => selectUser(name);
+    li2.onclick = () => selectUser(name);
 
     userListMobile.appendChild(li);
     userListDesktop.appendChild(li2);
   });
 
-  Object.keys(groups).forEach(groupName => {
+  Object.keys(groups).forEach((groupName) => {
+    const hasUnread = unreadChats.has(groupName);
+
     const li = document.createElement("li");
     li.className = "user-item group";
     li.dataset.name = groupName;
-    li.onclick = () => selectGroup(groupName);
-
     li.innerHTML = `
       <div class="status-dot group"></div>
       <span>👥 ${groupName}</span>
-      <span class="redDot" style="display:none;">●</span>
+      <span class="redDot" style="display:${hasUnread ? "inline" : "none"};">●</span>
     `;
+    li.onclick = () => selectGroup(groupName);
 
     const li2 = li.cloneNode(true);
     li2.onclick = () => selectGroup(groupName);
@@ -490,163 +374,97 @@ function renderFriends() {
   });
 }
 
-/* USER AUSWÄHLEN */
-
 function selectUser(name) {
+  addToGroupBtn.style.display = "none";
+  removeFromGroupBtn.style.display = "none";
 
-    addToGroupBtn.style.display =
-        "none";
+  selectedUser = name;
+  const emoji = avatars[name] || "👤";
 
-    removeFromGroupBtn.style.display =
-        "none";
+  chatAvatar.textContent = emoji;
+  chatTitle.textContent = `${emoji} ${name}`;
+  if (!currentCallUser) {
+    chatSubTitle.textContent = "";
+  }
+  groupMembersBox.textContent = "";
+  messages.innerHTML = "";
 
-    selectedUser = name;
+  clearRedDot(name);
+  if (sidebarOverlay) sidebarOverlay.classList.add("hidden");
 
-    const emoji =
-        avatars[name] || "👤";
-
-    chatAvatar.textContent =
-        emoji;
-
-    chatTitle.textContent =
-        `${emoji} ${name}`;
-
-    chatSubTitle.textContent =
-        "";
-
-    groupMembersBox.textContent =
-        "";
-
-    messages.innerHTML = "";
-
-    clearRedDot(name);
-
-    socket.emit(
-        "loadChat",
-        {
-            with: name
-        }
-    );
-
-    socket.emit(
-        "markAsRead",
-        {
-            user: username,
-            with: name
-        }
-    );
-
+  socket.emit("loadChat", { with: name });
+  socket.emit("markAsRead", { user: username, with: name });
 }
-/* GRUPPE AUSWÄHLEN */
 
 function selectGroup(groupName) {
+  selectedUser = groupName;
 
-    selectedUser = groupName;
-
-    chatAvatar.textContent = "👥";
-
-    chatTitle.textContent =
-        `👥 ${groupName}`;
-
+  chatAvatar.textContent = "👥";
+  chatTitle.textContent = `👥 ${groupName}`;
+  if (!currentCallUser) {
     chatSubTitle.textContent = "";
+  }
+  groupMembersBox.textContent =
+    "Mitglieder: " + (groups[groupName] ? groups[groupName].join(", ") : "");
+  messages.innerHTML = "";
 
-    groupMembersBox.textContent =
-        "Mitglieder: " +
-        groups[groupName].join(", ");
+  clearRedDot(groupName);
+  if (sidebarOverlay) sidebarOverlay.classList.add("hidden");
 
-    messages.innerHTML = "";
+  if (groupName === "Familie" || groupName === "Freunde") {
+    addToGroupBtn.style.display = "inline-block";
+    removeFromGroupBtn.style.display = "inline-block";
+  } else {
+    addToGroupBtn.style.display = "none";
+    removeFromGroupBtn.style.display = "none";
+  }
 
-    clearRedDot(groupName);
-
-    if (
-        groupName === "Familie" ||
-        groupName === "Freunde"
-    ) {
-
-        addToGroupBtn.style.display =
-            "inline-block";
-
-        removeFromGroupBtn.style.display =
-            "inline-block";
-
-    } else {
-
-        addToGroupBtn.style.display =
-            "none";
-
-        removeFromGroupBtn.style.display =
-            "none";
-
-    }
-
-    socket.emit(
-        "loadGroupChat",
-        {
-            group: groupName
-        }
-    );
-
+  socket.emit("loadGroupChat", { group: groupName });
 }
+
 /* ===========================
    TEIL 2 — CHAT & MEDIEN
 =========================== */
 
-/* CHAT HISTORY (1:1) */
 socket.on("chatHistory", (history) => {
   messages.innerHTML = "";
-  history.forEach(msg => {
+  history.forEach((msg) => {
     if (msg.image) {
       let decrypted = decrypt(msg.image);
       if (!decrypted || decrypted.length < 50) decrypted = msg.image;
       addImage(decrypted, msg.from === username, msg.from, msg.id);
-
     } else if (msg.audio) {
       addAudio(decrypt(msg.audio), msg.from === username, msg.from, msg.id);
-
     } else if (msg.video) {
       addVideo(decrypt(msg.video), msg.from === username, msg.from, msg.id);
-
     } else if (msg.text) {
       addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
     }
   });
 });
 
-/* GROUP HISTORY */
 socket.on("groupChatHistory", (history) => {
   messages.innerHTML = "";
-  history.forEach(msg => {
-    addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
+  history.forEach((msg) => {
+    if (msg.text) {
+      addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
+    }
   });
 });
 
 /* SEND MESSAGE */
+function updateSendButton() {
+  sendBtn.style.display = messageInput.value.trim().length > 0 ? "flex" : "none";
+}
+
 sendBtn.onclick = sendMessage;
-messageInput.addEventListener("keydown", e => {
+messageInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") sendMessage();
 });
-messageInput.addEventListener(
-    "input",
-    () => {
+messageInput.addEventListener("input", updateSendButton);
 
-        if (
-            messageInput.value.trim().length > 0
-        ) {
-
-            sendBtn.style.display =
-                "flex";
-
-        } else {
-
-            sendBtn.style.display =
-                "none";
-
-        }
-
-    }
-);
 function sendMessage() {
-  if (!selectedUser) return;
+  if (!selectedUser || !username) return;
 
   const text = messageInput.value.trim();
   if (!text) return;
@@ -661,9 +479,7 @@ function sendMessage() {
       time: Date.now(),
       id
     });
-
     addMessage(text, true, username, id);
-
   } else {
     socket.emit("message", {
       from: username,
@@ -672,73 +488,116 @@ function sendMessage() {
       time: Date.now(),
       id
     });
-
     addMessage(text, true, username, id);
+
+    socket.emit("stopTyping", {
+      from: username,
+      to: selectedUser
+    });
   }
 
   messageInput.value = "";
-  sendBtn.style.display =
-    "none";
+  updateSendButton();
 }
 
 /* RECEIVE 1:1 */
 socket.on("message", (msg) => {
-  const isCurrentChat = selectedUser === msg.from;
+  const isFromMeToCurrent = msg.from === username && selectedUser === msg.to;
+  const isCurrentChat = selectedUser === msg.from || isFromMeToCurrent;
 
-  if (msg.image) {
-    let decrypted = decrypt(msg.image);
-    if (!decrypted || decrypted.length < 50) decrypted = msg.image;
-    addImage(decrypted, msg.from === username, msg.from, msg.id);
-
-  } else if (msg.audio) {
-    addAudio(decrypt(msg.audio), msg.from === username, msg.from, msg.id);
-
-  } else if (msg.video) {
-    addVideo(decrypt(msg.video), msg.from === username, msg.from, msg.id);
-
-  } else if (msg.text) {
-    addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
+  // Duplikate vermeiden (falls Server eigene Nachricht zurücksendet)
+  if (msg.id && document.querySelector(`.bubble[data-id="${msg.id}"]`)) {
+    return;
   }
 
-  if (!isCurrentChat) {
+  if (isCurrentChat) {
+    if (msg.image) {
+      let decrypted = decrypt(msg.image);
+      if (!decrypted || decrypted.length < 50) decrypted = msg.image;
+      addImage(decrypted, msg.from === username, msg.from, msg.id);
+    } else if (msg.audio) {
+      addAudio(decrypt(msg.audio), msg.from === username, msg.from, msg.id);
+    } else if (msg.video) {
+      addVideo(decrypt(msg.video), msg.from === username, msg.from, msg.id);
+    } else if (msg.text) {
+      addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
+    }
+
+    if (msg.from !== username) {
+      socket.emit("markAsRead", { user: username, with: msg.from });
+    }
+  } else if (msg.from !== username) {
     setRedDot(msg.from);
     const emoji = avatars[msg.from] || "👤";
-    chatSubTitle.textContent = `Neue Nachricht von ${emoji} ${msg.from}`;
+    if (!currentCallUser) {
+      chatSubTitle.textContent = `Neue Nachricht von ${emoji} ${msg.from}`;
+    }
   }
 
-  if (navigator.vibrate) navigator.vibrate(200);
-  messageSound.play().catch(() => {});
+  if (msg.from !== username) {
+    if (navigator.vibrate) navigator.vibrate(200);
+    messageSound.play().catch(() => {});
+  }
 });
 
 /* RECEIVE GROUP */
 socket.on("groupMessage", (msg) => {
   const isCurrentGroup = selectedUser === msg.group;
 
-  addMessage(
-    decrypt(msg.text),
-    msg.from === username,
-    msg.from,
-    msg.id
-  );
-
-  if (!isCurrentGroup) {
-    setRedDot(msg.group);
-    chatSubTitle.textContent = `Neue Nachricht in ${msg.group}`;
+  if (msg.id && document.querySelector(`.bubble[data-id="${msg.id}"]`)) {
+    return;
   }
 
-  if (navigator.vibrate) navigator.vibrate(200);
-  messageSound.play().catch(() => {});
+  if (isCurrentGroup) {
+    if (msg.text) {
+      addMessage(decrypt(msg.text), msg.from === username, msg.from, msg.id);
+    }
+  } else if (msg.from !== username) {
+    setRedDot(msg.group);
+    if (!currentCallUser) {
+      chatSubTitle.textContent = `Neue Nachricht in ${msg.group}`;
+    }
+  }
+
+  if (msg.from !== username) {
+    if (navigator.vibrate) navigator.vibrate(200);
+    messageSound.play().catch(() => {});
+  }
 });
 
-/* TYPING */
+/* TYPING INDICATOR (EINHEITLICH) */
+messageInput.addEventListener("input", () => {
+  if (!selectedUser || !username) return;
+  if (groups[selectedUser]) return;
+
+  socket.emit("typing", {
+    from: username,
+    to: selectedUser
+  });
+
+  clearTimeout(typingTimeout);
+  typingTimeout = setTimeout(() => {
+    socket.emit("stopTyping", {
+      from: username,
+      to: selectedUser
+    });
+  }, 1000);
+});
+
 socket.on("typing", ({ from, to }) => {
-  if (to !== username || from !== selectedUser) return;
+  if (to && to !== username) return;
+  if (!selectedUser || from !== selectedUser) return;
+  if (currentCallUser) return;
+
   const emoji = avatars[from] || "👤";
   chatSubTitle.textContent = `${emoji} ${from} schreibt…`;
 });
 
 socket.on("stopTyping", ({ from, to }) => {
-  if (to !== username || from !== selectedUser) return;
+  if (to && to !== username) return;
+  if (!selectedUser || from !== selectedUser) return;
+  if (currentCallUser) return;
+
   chatSubTitle.textContent = "";
 });
 
@@ -751,17 +610,21 @@ socket.on("messagesRead", ({ by }) => {
 
 /* RED DOT */
 function setRedDot(user) {
-  document.querySelectorAll(".user-item").forEach(li => {
+  unreadChats.add(user);
+  document.querySelectorAll(".user-item").forEach((li) => {
     if (li.dataset.name === user) {
-      li.querySelector(".redDot").style.display = "inline";
+      const dot = li.querySelector(".redDot");
+      if (dot) dot.style.display = "inline";
     }
   });
 }
 
 function clearRedDot(user) {
-  document.querySelectorAll(".user-item").forEach(li => {
+  unreadChats.delete(user);
+  document.querySelectorAll(".user-item").forEach((li) => {
     if (li.dataset.name === user) {
-      li.querySelector(".redDot").style.display = "none";
+      const dot = li.querySelector(".redDot");
+      if (dot) dot.style.display = "none";
     }
   });
 }
@@ -772,12 +635,14 @@ function addMessage(text, isMe, fromUser, id) {
   div.className = "bubble " + (isMe ? "me" : "them");
   div.dataset.id = id;
 
+  const safeText = escapeHtml(text);
+
   if (!isMe) {
     const emoji = avatars[fromUser] || "👤";
-    div.innerHTML = `<strong>${emoji} ${fromUser}:</strong><br>${text}`;
+    div.innerHTML = `<strong>${emoji} ${escapeHtml(fromUser)}:</strong><br>${safeText}`;
   } else {
     div.innerHTML = `
-      <span class="myText">${text}</span>
+      <span class="myText">${safeText}</span>
       <button class="deleteMsgBtn">🗑️</button>
     `;
   }
@@ -789,7 +654,6 @@ function addMessage(text, isMe, fromUser, id) {
     const btn = div.querySelector(".deleteMsgBtn");
     btn.onclick = () => {
       if (!confirm("Diese Nachricht wirklich löschen?")) return;
-
       div.classList.add("bubble-delete");
       setTimeout(() => {
         socket.emit("deleteMessage", {
@@ -807,7 +671,6 @@ function addMessage(text, isMe, fromUser, id) {
    TEIL 3 — MEDIEN & UI
 =========================== */
 
-/* BILD */
 function addImage(src, isMe, fromUser, id) {
   const div = document.createElement("div");
   div.className = "bubble " + (isMe ? "me" : "them");
@@ -815,7 +678,7 @@ function addImage(src, isMe, fromUser, id) {
 
   if (!isMe) {
     const emoji = avatars[fromUser] || "👤";
-    div.innerHTML = `<strong>${emoji} ${fromUser}:</strong><br>`;
+    div.innerHTML = `<strong>${emoji} ${escapeHtml(fromUser)}:</strong><br>`;
   }
 
   const img = document.createElement("img");
@@ -865,7 +728,6 @@ function addImage(src, isMe, fromUser, id) {
   messages.scrollTop = messages.scrollHeight;
 }
 
-/* BILD VOLL BILD */
 function openImageFullscreen(src) {
   const overlay = document.createElement("div");
   overlay.style.position = "fixed";
@@ -884,110 +746,59 @@ function openImageFullscreen(src) {
   document.body.appendChild(overlay);
 }
 
-/* VIDEO */
 function addVideo(src, isMe, fromUser, id) {
+  const div = document.createElement("div");
+  div.className = "bubble " + (isMe ? "me" : "them");
+  div.dataset.id = id;
 
-    const div = document.createElement("div");
+  if (!isMe) {
+    const emoji = avatars[fromUser] || "👤";
+    div.innerHTML = `<strong>${emoji} ${escapeHtml(fromUser)}:</strong><br>`;
+  }
 
-    div.className =
-        "bubble " +
-        (isMe ? "me" : "them");
+  const video = document.createElement("video");
+  video.controls = true;
+  video.src = src;
+  video.style.maxWidth = "250px";
+  video.style.borderRadius = "8px";
 
-    div.dataset.id = id;
+  const wrapper = document.createElement("div");
+  wrapper.style.display = "flex";
+  wrapper.style.alignItems = "center";
+  wrapper.style.gap = "6px";
 
-    if (!isMe) {
+  wrapper.appendChild(video);
 
-        const emoji =
-            avatars[fromUser] || "👤";
+  const dl = document.createElement("button");
+  dl.textContent = "⬇️";
+  dl.className = "downloadBtn";
+  dl.onclick = () => downloadBase64("video.mp4", src);
+  wrapper.appendChild(dl);
 
-        div.innerHTML =
-            `<strong>${emoji} ${fromUser}:</strong><br>`;
+  if (isMe) {
+    const del = document.createElement("button");
+    del.textContent = "🗑️";
+    del.className = "deleteMsgBtn";
+    del.onclick = () => {
+      if (!confirm("Dieses Video wirklich löschen?")) return;
+      div.classList.add("bubble-delete");
+      setTimeout(() => {
+        socket.emit("deleteMessage", {
+          id,
+          user: username,
+          with: selectedUser
+        });
+        div.remove();
+      }, 200);
+    };
+    wrapper.appendChild(del);
+  }
 
-    }
-
-    const video =
-        document.createElement("video");
-
-    video.controls = true;
-    video.src = src;
-    video.style.maxWidth = "250px";
-    video.style.borderRadius = "8px";
-
-    const wrapper =
-        document.createElement("div");
-
-    wrapper.style.display = "flex";
-    wrapper.style.alignItems = "center";
-    wrapper.style.gap = "6px";
-
-    wrapper.appendChild(video);
-
-    const dl =
-        document.createElement("button");
-
-    dl.textContent = "⬇️";
-    dl.className = "downloadBtn";
-
-    dl.onclick = () =>
-        downloadBase64(
-            "video.mp4",
-            src
-        );
-
-    wrapper.appendChild(dl);
-
-    if (isMe) {
-
-        const del =
-            document.createElement("button");
-
-        del.textContent = "🗑️";
-
-        del.className =
-            "deleteMsgBtn";
-
-        del.onclick = () => {
-
-            if (
-                !confirm(
-                    "Dieses Video wirklich löschen?"
-                )
-            ) return;
-
-            div.classList.add(
-                "bubble-delete"
-            );
-
-            setTimeout(() => {
-
-                socket.emit(
-                    "deleteMessage",
-                    {
-                        id,
-                        user: username,
-                        with: selectedUser
-                    }
-                );
-
-                div.remove();
-
-            }, 200);
-
-        };
-
-        wrapper.appendChild(del);
-
-    }
-
-    div.appendChild(wrapper);
-
-    messages.appendChild(div);
-
-    messages.scrollTop =
-        messages.scrollHeight;
-
+  div.appendChild(wrapper);
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
 }
-/* AUDIO */
+
 function addAudio(src, isMe, fromUser, id) {
   const div = document.createElement("div");
   div.className = "bubble " + (isMe ? "me" : "them");
@@ -995,7 +806,7 @@ function addAudio(src, isMe, fromUser, id) {
 
   if (!isMe) {
     const emoji = avatars[fromUser] || "👤";
-    div.innerHTML = `<strong>${emoji} ${fromUser}:</strong><br>`;
+    div.innerHTML = `<strong>${emoji} ${escapeHtml(fromUser)}:</strong><br>`;
   }
 
   const audio = document.createElement("audio");
@@ -1042,7 +853,6 @@ function addAudio(src, isMe, fromUser, id) {
   messages.scrollTop = messages.scrollHeight;
 }
 
-/* SERVER MELDET: NACHRICHT GELÖSCHT */
 socket.on("messageDeleted", ({ id }) => {
   const bubble = document.querySelector(`.bubble[data-id="${id}"]`);
   if (bubble) {
@@ -1057,11 +867,16 @@ emojiSelect.onchange = () => {
   if (emoji) {
     messageInput.value += emoji;
     emojiSelect.value = "";
+    updateSendButton();
     messageInput.focus();
   }
 };
 
-/* FILE UPLOAD (BILD + VIDEO, ohne Kompression) */
+/* FILE UPLOAD */
+fileBtn.onclick = () => {
+  fileInput.click();
+};
+
 fileInput.onchange = async () => {
   if (!selectedUser) return;
   if (groups[selectedUser]) {
@@ -1075,10 +890,8 @@ fileInput.onchange = async () => {
   fileInput.value = "";
   const id = Date.now() + Math.random();
 
-  // ⭐ BILDER
   if (file.type.startsWith("image/")) {
     const reader = new FileReader();
-
     reader.onload = async () => {
       const base64 = reader.result;
       const resized = await resizeImageIfNeeded(base64);
@@ -1094,15 +907,12 @@ fileInput.onchange = async () => {
 
       addImage(resized, true, username, id);
     };
-
     reader.readAsDataURL(file);
     return;
   }
 
-  // ⭐ VIDEOS
   if (file.type.startsWith("video/")) {
     const reader = new FileReader();
-
     reader.onload = () => {
       const base64 = reader.result;
       const encrypted = encrypt(base64);
@@ -1117,7 +927,6 @@ fileInput.onchange = async () => {
 
       addVideo(base64, true, username, id);
     };
-
     reader.readAsDataURL(file);
     return;
   }
@@ -1139,9 +948,12 @@ recordBtn.onclick = async () => {
       mediaRecorder = new MediaRecorder(stream);
       audioChunks = [];
 
-      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
 
       mediaRecorder.onstop = () => {
+        // Mikrofon nach Aufnahme wieder freigeben
+        stream.getTracks().forEach((track) => track.stop());
+
         const blob = new Blob(audioChunks, { type: "audio/webm" });
         const reader = new FileReader();
         const id = Date.now() + Math.random();
@@ -1166,11 +978,9 @@ recordBtn.onclick = async () => {
       mediaRecorder.start();
       isRecording = true;
       recordBtn.textContent = "⏹️";
-
     } catch {
       alert("Bitte Mikrofon erlauben.");
     }
-
   } else {
     mediaRecorder.stop();
     isRecording = false;
@@ -1182,10 +992,8 @@ recordBtn.onclick = async () => {
    TEIL 5 — GROUPS / DELETE / SIDEBAR
 =========================== */
 
-/* GROUP ADD */
 addToGroupBtn.onclick = () => {
-  if (!selectedUser) return;
-  if (!groups[selectedUser]) {
+  if (!selectedUser || !groups[selectedUser]) {
     alert("Nur Gruppen können erweitert werden.");
     return;
   }
@@ -1202,10 +1010,8 @@ addToGroupBtn.onclick = () => {
   });
 };
 
-/* GROUP REMOVE */
 removeFromGroupBtn.onclick = () => {
-  if (!selectedUser) return;
-  if (!groups[selectedUser]) {
+  if (!selectedUser || !groups[selectedUser]) {
     alert("Nur Gruppen können geändert werden.");
     return;
   }
@@ -1222,32 +1028,27 @@ removeFromGroupBtn.onclick = () => {
   });
 };
 
-/* GANZEN CHAT LÖSCHEN */
 deleteChatBtn.onclick = () => {
-  if (!selectedUser) return;
-  if (groups[selectedUser]) return;
-
+  if (!selectedUser || groups[selectedUser]) return;
   if (!confirm(`Chat mit ${selectedUser} wirklich löschen?`)) return;
 
   messages.innerHTML = "";
-
   socket.emit("deleteChat", {
     user: username,
     with: selectedUser
   });
 
   clearRedDot(selectedUser);
-  chatSubTitle.textContent = "";
+  if (!currentCallUser) chatSubTitle.textContent = "";
 };
 
 socket.on("chatDeleted", ({ with: partner }) => {
   if (selectedUser === partner) {
     messages.innerHTML = "";
-    chatSubTitle.textContent = "";
+    if (!currentCallUser) chatSubTitle.textContent = "";
   }
 });
 
-/* SIDEBAR */
 openSidebarBtn.onclick = () => {
   sidebarOverlay.classList.remove("hidden");
 };
@@ -1260,21 +1061,21 @@ sidebarOverlay.onclick = () => {
   sidebarOverlay.classList.add("hidden");
 };
 
-document.getElementById("sidebar").onclick = (e) => {
-  e.stopPropagation();
-};
+if (sidebar) {
+  sidebar.onclick = (e) => {
+    e.stopPropagation();
+  };
+}
 
 /* ===========================
    TEIL 6 — RESIZE & COMPRESS
 =========================== */
 
-/* IMAGE RESIZE FUNCTION */
 async function resizeImageIfNeeded(base64) {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       const MAX = 1280;
-
       let w = img.width;
       let h = img.height;
 
@@ -1303,15 +1104,13 @@ async function resizeImageIfNeeded(base64) {
   });
 }
 
-/* VIDEO COMPRESS FUNCTION */
 async function compressVideo(file) {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const video = document.createElement("video");
     video.src = URL.createObjectURL(file);
 
     video.onloadedmetadata = () => {
       const canvas = document.createElement("canvas");
-
       const MAX = 720;
       let w = video.videoWidth;
       let h = video.videoHeight;
@@ -1328,7 +1127,6 @@ async function compressVideo(file) {
       canvas.height = h;
 
       const ctx = canvas.getContext("2d");
-
       const stream = canvas.captureStream();
       const recorder = new MediaRecorder(stream, {
         mimeType: "video/webm",
@@ -1336,8 +1134,7 @@ async function compressVideo(file) {
       });
 
       const chunks = [];
-
-      recorder.ondataavailable = e => chunks.push(e.data);
+      recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: "video/webm" });
         const reader = new FileReader();
@@ -1361,726 +1158,377 @@ async function compressVideo(file) {
     };
   });
 }
+
 /* ===========================
    CHAT AUS URL ÖFFNEN
 =========================== */
 
 window.addEventListener("load", () => {
+  const params = new URLSearchParams(window.location.search);
+  const chatName = params.get("chat");
+  if (!chatName) return;
 
-    const params = new URLSearchParams(window.location.search);
-    const chatName = params.get("chat");
+  console.log("Chat aus URL:", chatName);
 
-    if (!chatName) return;
-
-    console.log("Chat aus URL:", chatName);
-
-    setTimeout(() => {
-
-        if (friends.includes(chatName)) {
-            selectUser(chatName);
-            return;
-        }
-
-        if (groups[chatName]) {
-            selectGroup(chatName);
-            return;
-        }
-
-    }, 1500);
-
+  setTimeout(() => {
+    if (!username) return;
+    if (friends.includes(chatName)) {
+      selectUser(chatName);
+    } else if (groups[chatName]) {
+      selectGroup(chatName);
+    }
+  }, 1500);
 });
 
 /* ===========================
-   AUDIO ANRUF
+   WEBRTC & AUDIO-ANRUFE
 =========================== */
-
-callBtn.onclick = () => {
-
-    if (!selectedUser) {
-
-        alert(
-            "Bitte zuerst einen Kontakt auswählen."
-        );
-
-        return;
-    }
-
-    if (groups[selectedUser]) {
-
-        alert(
-            "Telefonie nur für Einzelchats."
-        );
-
-        return;
-    }
-
-    socket.emit(
-        "callUser",
-        {
-            from: username,
-            to: selectedUser
-        }
-    );
-
-    alert(
-        "📞 Anruf wird gestartet..."
-    );
-
-};
-
-socket.on("incomingCall", async ({ from }) => {
-
-    const ringtone = new Audio("/ringtone.mp3");
-
-    ringtone.loop = true;
-    ringtone.volume = 1.0;
-
-    try {
-
-        await ringtone.play();
-
-    } catch (err) {
-
-        console.log(
-            "Klingelton konnte nicht gestartet werden"
-        );
-
-    }
-
-    const answer = confirm(
-        `📞 ${from} ruft an.\n\nAnnehmen?`
-    );
-
-    ringtone.pause();
-    ringtone.currentTime = 0;
-
-    if (answer) {
-
-        try {
-
-            const stream =
-                await navigator.mediaDevices.getUserMedia({
-                    audio: true
-                });
-
-            window.localAudioStream =
-                stream;
-
-            hangupBtn.style.display =
-                "inline-block";
-
-        } catch (err) {
-
-            alert(
-                "❌ Mikrofon nicht erlaubt"
-            );
-
-            return;
-
-        }
-
-        socket.emit(
-            "acceptCall",
-            {
-                from: username,
-                to: from
-            }
-        );
-
-    } else {
-
-        socket.emit(
-            "rejectCall",
-            {
-                from: username,
-                to: from
-            }
-        );
-
-    }
-
-});socket.on("callAccepted", async ({ from }) => {
-
-    alert(
-        `✅ ${from} hat angenommen`
-    );
-
-    hangupBtn.style.display = "inline-block";
-
-    try {
-
-        const stream =
-            await navigator.mediaDevices.getUserMedia({
-                audio: true
-            });
-
-        window.localAudioStream =
-            stream;
-
-        peerConnection =
-            new RTCPeerConnection(
-                rtcConfig
-            );
-
-        stream.getTracks().forEach(track => {
-
-            peerConnection.addTrack(
-                track,
-                stream
-            );
-
-        });
-
-        peerConnection.onicecandidate =
-        (event) => {
-
-            if (!event.candidate) return;
-
-            socket.emit(
-                "webrtc-ice-candidate",
-                {
-                    to: from,
-                    candidate:
-                        event.candidate
-                }
-            );
-
-        };
-
-        const offer =
-            await peerConnection.createOffer();
-
-        await peerConnection.setLocalDescription(
-            offer
-        );
-
-        socket.emit(
-            "webrtc-offer",
-            {
-                to: from,
-                offer
-            }
-        );
-
-        console.log(
-            "✅ Mikrofon aktiv"
-        );
-
-        alert(
-            "🎤 Mikrofon erfolgreich aktiviert"
-        );
-
-    } catch (err) {
-
-        console.error(err);
-
-        alert(
-            "❌ Mikrofon wurde nicht freigegeben"
-        );
-
-    }
-
-});
-socket.on(
-    "callEnded",
-    ({ from }) => {
-
-        if (window.localAudioStream) {
-
-            window.localAudioStream
-                .getTracks()
-                .forEach(track => {
-
-                    track.stop();
-
-                });
-
-        }
-
-        hangupBtn.style.display =
-            "none";
-
-        alert(
-            `📞 ${from} hat aufgelegt`
-        );
-
-    }
-);
-
-/* ===========================
-   AUFLEGEN
-=========================== */
-
-hangupBtn.onclick = () => {
-
-    const partner =
-        currentCallUser ||
-        selectedUser;
-
-    if (partner) {
-
-        socket.emit(
-            "hangupCall",
-            {
-                from: username,
-                to: partner
-            }
-        );
-
-    }
-
-    endCallCleanup();
-
-    alert(
-        "📞 Gespräch beendet"
-    );
-
-};
-
-/* ===========================
-   WEBRTC
-=========================== */
-
-let peerConnection = null;
-
-let currentCallUser = null;
-
-let iceQueue = [];
-
-const rtcConfig = {
-    iceServers: [
-        {
-            urls: "stun:stun.l.google.com:19302"
-        },
-        {
-            urls: "stun:stun1.l.google.com:19302"
-        }
-    ]
-};
 
 function getRemoteAudioElement() {
+  let audio = document.getElementById("remoteAudio");
 
-    let audio =
-        document.getElementById(
-            "remoteAudio"
-        );
+  if (!audio) {
+    audio = document.createElement("audio");
+    audio.id = "remoteAudio";
+    audio.autoplay = true;
+    audio.playsInline = true;
+    audio.style.display = "none";
+    document.body.appendChild(audio);
+  }
 
-    if (!audio) {
+  return audio;
+}
 
-        audio =
-            document.createElement(
-                "audio"
-            );
+function unlockRemoteAudio() {
+  const audio = getRemoteAudioElement();
+  // Kurzer stummer Play-Unlock während User-Interaktion für iOS/Android
+  audio.play().catch(() => {});
+}
 
-        audio.id =
-            "remoteAudio";
+function stopRingtone() {
+  if (currentRingtone) {
+    currentRingtone.pause();
+    currentRingtone.currentTime = 0;
+    currentRingtone = null;
+  }
+}
 
-        audio.autoplay = true;
-
-        audio.playsInline = true;
-
-        audio.style.display =
-            "none";
-
-        document.body.appendChild(
-            audio
-        );
-
+async function getMicrophoneStream() {
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
     }
-
-    return audio;
-
+  });
 }
 
 async function flushIceQueue() {
+  if (!peerConnection || !peerConnection.remoteDescription) return;
 
-    if (!peerConnection)
-        return;
+  while (iceQueue.length > 0) {
+    const candidate = iceQueue.shift();
+    try {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (err) {
+      console.error("ICE Queue Fehler:", err);
+    }
+  }
+}
 
-    while (
-        iceQueue.length > 0
-    ) {
+function createPeerConnection(partner) {
+  if (peerConnection) {
+    peerConnection.close();
+    peerConnection = null;
+  }
 
-        const candidate =
-            iceQueue.shift();
+  peerConnection = new RTCPeerConnection(rtcConfig);
 
-        try {
+  // Lokale Mikrofon-Spur hinzufügen
+  if (window.localAudioStream) {
+    window.localAudioStream.getTracks().forEach((track) => {
+      peerConnection.addTrack(track, window.localAudioStream);
+    });
+  }
 
-            await peerConnection
-                .addIceCandidate(
-                    candidate
-                );
+  // Eingehenden Audio-Stream des Gesprächspartners abspielen
+  peerConnection.ontrack = (event) => {
+    const remoteAudio = getRemoteAudioElement();
 
-        } catch (err) {
-
-            console.error(
-                "ICE Queue Fehler:",
-                err
-            );
-
-        }
-
+    let stream = event.streams && event.streams[0];
+    if (!stream) {
+      stream = remoteAudio.srcObject instanceof MediaStream
+        ? remoteAudio.srcObject
+        : new MediaStream();
+      stream.addTrack(event.track);
     }
 
+    remoteAudio.srcObject = stream;
+    remoteAudio.play().catch((err) => {
+      console.warn("Audio Start Fehler:", err);
+    });
+  };
+
+  // ICE-Kandidaten an Partner senden
+  peerConnection.onicecandidate = (event) => {
+    if (!event.candidate) return;
+
+    socket.emit("webrtc-ice-candidate", {
+      to: partner,
+      candidate: event.candidate
+    });
+  };
+
+  // Verbindungsstatus überwachen
+  peerConnection.onconnectionstatechange = () => {
+    if (!peerConnection) return;
+    const state = peerConnection.connectionState;
+    console.log("WebRTC Status:", state);
+
+    if (state === "connected") {
+      chatSubTitle.textContent = `📞 Verbunden mit ${partner}`;
+    } else if (state === "failed") {
+      chatSubTitle.textContent = "❌ Verbindung fehlgeschlagen";
+      socket.emit("hangupCall", { from: username, to: partner });
+      endCallCleanup();
+    }
+  };
+
+  return peerConnection;
 }
 
 function endCallCleanup() {
+  stopRingtone();
 
-    if (
-        window.localAudioStream
-    ) {
+  if (window.localAudioStream) {
+    window.localAudioStream.getTracks().forEach((track) => track.stop());
+    window.localAudioStream = null;
+  }
 
-        window.localAudioStream
-            .getTracks()
-            .forEach(track =>
-                track.stop()
-            );
+  if (peerConnection) {
+    peerConnection.ontrack = null;
+    peerConnection.onicecandidate = null;
+    peerConnection.onconnectionstatechange = null;
+    peerConnection.close();
+    peerConnection = null;
+  }
 
-        window.localAudioStream =
-            null;
+  const remoteAudio = document.getElementById("remoteAudio");
+  if (remoteAudio) {
+    remoteAudio.srcObject = null;
+  }
 
+  iceQueue = [];
+  currentCallUser = null;
+  incomingCallFrom = null;
+  hangupBtn.style.display = "none";
+
+  if (chatSubTitle) {
+    chatSubTitle.textContent = "";
+  }
+}
+
+/* --- ANRUF STARTEN (ANRUFER) --- */
+callBtn.onclick = () => {
+  if (!username) return;
+
+  if (!selectedUser) {
+    alert("Bitte zuerst einen Kontakt auswählen.");
+    return;
+  }
+
+  if (groups[selectedUser]) {
+    alert("Telefonie nur für Einzelchats.");
+    return;
+  }
+
+  if (currentCallUser || peerConnection) {
+    alert("Es läuft bereits ein Gespräch.");
+    return;
+  }
+
+  unlockRemoteAudio();
+
+  currentCallUser = selectedUser;
+  iceQueue = [];
+  hangupBtn.style.display = "inline-block";
+  chatSubTitle.textContent = `📞 Rufe ${selectedUser} an…`;
+
+  socket.emit("callUser", {
+    from: username,
+    to: selectedUser
+  });
+};
+
+/* --- EINGEHENDER ANRUF (ANGERUFENER) --- */
+socket.on("incomingCall", async ({ from }) => {
+  if (currentCallUser || peerConnection) {
+    socket.emit("rejectCall", { from: username, to: from });
+    return;
+  }
+
+  incomingCallFrom = from;
+  stopRingtone();
+
+  currentRingtone = new Audio("/ringtone.mp3");
+  currentRingtone.loop = true;
+  currentRingtone.volume = 1.0;
+  currentRingtone.play().catch(() => {
+    console.log("Klingelton konnte nicht automatisch gestartet werden");
+  });
+
+  const answer = confirm(`📞 ${from} ruft an.\n\nAnnehmen?`);
+  stopRingtone();
+
+  // Falls Anrufer während des Dialogs bereits aufgelegt hat
+  if (incomingCallFrom !== from) {
+    alert(`📞 ${from} hat den Anruf beendet.`);
+    return;
+  }
+
+  if (answer) {
+    unlockRemoteAudio();
+
+    try {
+      window.localAudioStream = await getMicrophoneStream();
+      currentCallUser = from;
+      incomingCallFrom = null;
+      iceQueue = [];
+      hangupBtn.style.display = "inline-block";
+      chatSubTitle.textContent = `📞 Verbinde mit ${from}…`;
+
+      socket.emit("acceptCall", {
+        from: username,
+        to: from
+      });
+    } catch (err) {
+      console.error("Mikrofon Fehler:", err);
+      incomingCallFrom = null;
+      socket.emit("rejectCall", {
+        from: username,
+        to: from
+      });
+      alert("❌ Mikrofon nicht erlaubt");
     }
+  } else {
+    incomingCallFrom = null;
+    socket.emit("rejectCall", {
+      from: username,
+      to: from
+    });
+  }
+});
 
-    if (peerConnection) {
-
-        peerConnection.close();
-
-        peerConnection = null;
-
-    }
-
-    const remoteAudio =
-        document.getElementById(
-            "remoteAudio"
-        );
-
-    if (remoteAudio) {
-
-        remoteAudio.srcObject =
-            null;
-
-    }
-
+/* --- ANRUF ANGENOMMEN (ANRUFER SENDET OFFER) --- */
+socket.on("callAccepted", async ({ from }) => {
+  try {
+    currentCallUser = from;
     iceQueue = [];
+    hangupBtn.style.display = "inline-block";
+    chatSubTitle.textContent = `📞 Verbinde mit ${from}…`;
 
-    currentCallUser = null;
+    window.localAudioStream = await getMicrophoneStream();
 
-    hangupBtn.style.display =
-        "none";
+    const pc = createPeerConnection(from);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
 
-}
-/* ===========================
-   WEBRTC OFFER
-=========================== */
+    socket.emit("webrtc-offer", {
+      to: from,
+      offer
+    });
+  } catch (err) {
+    console.error("Anruf-Start Fehler:", err);
+    socket.emit("hangupCall", {
+      from: username,
+      to: from
+    });
+    endCallCleanup();
+    alert("❌ Mikrofon wurde nicht freigegeben");
+  }
+});
 
-socket.on(
-    "webrtc-offer",
-    async ({ from, offer }) => {
+/* --- ANRUF ABGELEHNT --- */
+socket.on("callRejected", ({ from }) => {
+  endCallCleanup();
+  alert(`📵 ${from} hat den Anruf abgelehnt.`);
+});
 
-        try {
+/* --- ANRUF BEENDET --- */
+socket.on("callEnded", ({ from }) => {
+  const wasActive = currentCallUser === from || incomingCallFrom === from;
+  endCallCleanup();
+  if (wasActive) {
+    alert(`📞 ${from} hat aufgelegt`);
+  }
+});
 
-            currentCallUser =
-                from;
+/* --- AUFLEGEN BUTTON --- */
+hangupBtn.onclick = () => {
+  const partner = currentCallUser || selectedUser;
 
-            if (
-                !window.localAudioStream
-            ) {
+  if (partner) {
+    socket.emit("hangupCall", {
+      from: username,
+      to: partner
+    });
+  }
 
-                console.warn(
-                    "Kein Mikrofon aktiv"
-                );
+  endCallCleanup();
+};
 
-                return;
+/* --- WEBRTC OFFER EMPFANGEN (ANGERUFENER) --- */
+socket.on("webrtc-offer", async ({ from, offer }) => {
+  try {
+    currentCallUser = from;
 
-            }
-
-            if (peerConnection) {
-
-                peerConnection.close();
-
-                peerConnection = null;
-
-            }
-
-            peerConnection =
-                new RTCPeerConnection(
-                    rtcConfig
-                );
-
-            window.localAudioStream
-                .getTracks()
-                .forEach(track => {
-
-                    peerConnection.addTrack(
-                        track,
-                        window.localAudioStream
-                    );
-
-                });
-
-            peerConnection.ontrack =
-                (event) => {
-
-                    const remoteAudio =
-                        getRemoteAudioElement();
-
-                    if (
-                        event.streams &&
-                        event.streams[0]
-                    ) {
-
-                        remoteAudio.srcObject =
-                            event.streams[0];
-
-                    }
-
-                    remoteAudio.play()
-                        .catch(err => {
-
-                            console.warn(
-                                "Audio Start Fehler:",
-                                err
-                            );
-
-                        });
-
-                };
-
-            peerConnection.onicecandidate =
-                (event) => {
-
-                    if (
-                        !event.candidate
-                    ) return;
-
-                    socket.emit(
-                        "webrtc-ice-candidate",
-                        {
-                            to: from,
-                            candidate:
-                                event.candidate
-                        }
-                    );
-
-                };
-
-            await peerConnection
-                .setRemoteDescription(
-                    offer
-                );
-
-            await flushIceQueue();
-
-            const answer =
-                await peerConnection
-                    .createAnswer();
-
-            await peerConnection
-                .setLocalDescription(
-                    answer
-                );
-
-            socket.emit(
-                "webrtc-answer",
-                {
-                    to: from,
-                    answer
-                }
-            );
-
-        } catch (err) {
-
-            console.error(
-                "WEBRTC OFFER Fehler:",
-                err
-            );
-
-        }
-
+    if (!window.localAudioStream) {
+      window.localAudioStream = await getMicrophoneStream();
     }
-);
 
-/* ===========================
-   WEBRTC ANSWER
-=========================== */
+    const pc = createPeerConnection(from);
+    await pc.setRemoteDescription(new RTCSessionDescription(offer));
+    await flushIceQueue();
 
-socket.on(
-    "webrtc-answer",
-    async ({ answer }) => {
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
 
-        try {
+    socket.emit("webrtc-answer", {
+      to: from,
+      answer
+    });
+  } catch (err) {
+    console.error("WEBRTC OFFER Fehler:", err);
+    endCallCleanup();
+  }
+});
 
-            if (!peerConnection)
-                return;
+/* --- WEBRTC ANSWER EMPFANGEN (ANRUFER) --- */
+socket.on("webrtc-answer", async ({ from, answer }) => {
+  try {
+    if (!peerConnection) return;
+    if (from && currentCallUser && from !== currentCallUser) return;
 
-            await peerConnection
-                .setRemoteDescription(
-                    answer
-                );
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+    await flushIceQueue();
+  } catch (err) {
+    console.error("WEBRTC ANSWER Fehler:", err);
+  }
+});
 
-            await flushIceQueue();
+/* --- WEBRTC ICE KANDIDATEN EMPFANGEN --- */
+socket.on("webrtc-ice-candidate", async ({ from, candidate }) => {
+  if (!candidate || !candidate.candidate) return;
+  if (from && currentCallUser && from !== currentCallUser) return;
 
-        } catch (err) {
+  if (!peerConnection || !peerConnection.remoteDescription) {
+    iceQueue.push(candidate);
+    return;
+  }
 
-            console.error(
-                "WEBRTC ANSWER Fehler:",
-                err
-            );
-
-        }
-
-    }
-);
-
-/* ===========================
-   WEBRTC ICE
-=========================== */
-
-socket.on(
-    "webrtc-ice-candidate",
-    async ({ candidate }) => {
-
-        if (!candidate) return;
-
-        if (
-            !peerConnection ||
-            !peerConnection.remoteDescription
-        ) {
-
-            iceQueue.push(
-                candidate
-            );
-
-            return;
-
-        }
-
-        try {
-
-            await peerConnection
-                .addIceCandidate(
-                    candidate
-                );
-
-        } catch (err) {
-
-            console.error(
-                "ICE Fehler:",
-                err
-            );
-
-        }
-
-    }
-);
-
-/* ===========================
-   TYPING INDICATOR
-=========================== */
-
-
-if (
-    typeof messageInput !== "undefined"
-) {
-
-    messageInput.addEventListener(
-        "input",
-        () => {
-
-            try {
-
-                if (!selectedUser) return;
-
-                if (
-                    typeof groups !== "undefined" &&
-                    groups[selectedUser]
-                ) {
-                    return;
-                }
-
-                socket.emit(
-                    "typing",
-                    {
-                        from: username,
-                        to: selectedUser
-                    }
-                );
-
-                clearTimeout(
-                    typingTimeout
-                );
-
-                typingTimeout =
-                    setTimeout(() => {
-
-                        socket.emit(
-                            "stopTyping",
-                            {
-                                from: username,
-                                to: selectedUser
-                            }
-                        );
-
-                    }, 1000);
-
-            } catch (err) {
-
-                console.error(
-                    "Typing Fehler:",
-                    err
-                );
-
-            }
-
-        }
-    );
-
-}
-
-socket.on(
-    "typing",
-    ({ from }) => {
-
-        try {
-
-            if (!selectedUser) return;
-
-            if (selectedUser !== from) return;
-
-            if (!chatSubTitle) return;
-
-            chatSubTitle.textContent =
-                "schreibt ...";
-
-        } catch (err) {
-
-            console.error(err);
-
-        }
-
-    }
-);
-
-socket.on(
-    "stopTyping",
-    ({ from }) => {
-
-        try {
-
-            if (!selectedUser) return;
-
-            if (selectedUser !== from) return;
-
-            if (!chatSubTitle) return;
-
-            chatSubTitle.textContent =
-                "";
-
-        } catch (err) {
-
-            console.error(err);
-
-        }
-
-    }
-);
+  try {
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  } catch (err) {
+    console.error("ICE Fehler:", err);
+  }
+});
